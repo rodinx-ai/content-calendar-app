@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Content Calendar + AI Post Generator | ПриоТрейд</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#7c3aed',
+                        secondary: '#db2777',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;800&display=swap');
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Inter', sans-serif; }
+        .gradient-bg { background: linear-gradient(135deg, #7c3aed 0%, #db2777 100%); }
+        .glass-effect {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(124, 58, 237, 0.3);
+        }
+        .calendar-day { transition: all 0.3s ease; min-height: 140px; }
+        .calendar-day:hover { transform: translateY(-3px); box-shadow: 0 10px 30px rgba(124, 58, 237, 0.4); }
+        .post-card { transition: all 0.2s ease; cursor: grab; margin-bottom: 6px; }
+        .post-card:active { cursor: grabbing; }
+        .post-card:hover { transform: scale(1.02); box-shadow: 0 5px 15px rgba(124, 58, 237, 0.5); }
+        .post-card.sortable-ghost { opacity: 0.4; background: rgba(124, 58, 237, 0.2); }
+        .tab-active { background: linear-gradient(135deg, #7c3aed, #db2777); color: white; }
+        .typing-indicator { display: inline-flex; gap: 4px; }
+        .typing-indicator span { width: 8px; height: 8px; border-radius: 50%; background: #7c3aed; animation: typing 1.4s infinite; }
+        .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+        .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes typing { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-10px); } }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: linear-gradient(135deg, #7c3aed, #db2777); border-radius: 4px; }
+        .platform-vk { background: rgba(0, 119, 255, 0.15); border-left: 3px solid #0077ff; }
+        .platform-telegram { background: rgba(42, 171, 238, 0.15); border-left: 3px solid #2aabee; }
+        .platform-instagram { background: rgba(225, 48, 108, 0.15); border-left: 3px solid #e1306c; }
+        .platform-linkedin { background: rgba(10, 102, 194, 0.15); border-left: 3px solid #0a66c2; }
+        .notification {
+            position: fixed; top: 20px; right: 20px; padding: 16px 24px;
+            border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+            z-index: 9999; animation: slideIn 0.3s ease; color: white; font-weight: 600;
+        }
+        @keyframes slideIn { from { transform: translateX(400px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        .notification.success { background: linear-gradient(135deg, #10b981, #059669); }
+        .notification.error { background: linear-gradient(135deg, #ef4444, #dc2626); }
+        .notification.info { background: linear-gradient(135deg, #3b82f6, #2563eb); }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 min-h-screen text-slate-100">
+
+    <header class="gradient-bg shadow-2xl sticky top-0 z-50">
+        <div class="container mx-auto px-6 py-6">
+            <div class="flex items-center justify-between flex-wrap gap-4">
+                <div>
+                    <h1 class="text-3xl font-bold text-white mb-2">📅 Content Calendar | ПриоТрейд</h1>
+                    <p class="text-pink-100 text-sm">AI Post Generator • Автоматизация контента</p>
+                </div>
+                <div class="flex items-center gap-3 flex-wrap">
+                    <button onclick="showStatsModal()" class="px-4 py-2 bg-white/20 hover:bg-white/30 rounded-lg transition-all font-semibold">
+                        📊 Статистика
+                    </button>
+                    <button onclick="exportCalendar()" class="px-4 py-2 bg-white/20 hover:bg-white/30 rounded-lg transition-all font-semibold">
+                        💾 Экспорт
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="container mx-auto px-6 py-8">
+
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+            <div class="glass-effect rounded-2xl p-6 border-l-4 border-purple-500">
+                <div class="text-slate-400 text-sm mb-2">Постов запланировано</div>
+                <div class="text-3xl font-bold text-white" id="stat-planned">0</div>
+                <div class="text-green-400 text-sm mt-1" id="stat-month">Февраль 2026</div>
+            </div>
+            <div class="glass-effect rounded-2xl p-6 border-l-4 border-pink-500">
+                <div class="text-slate-400 text-sm mb-2">Опубликовано</div>
+                <div class="text-3xl font-bold text-white" id="stat-published">0</div>
+                <div class="text-green-400 text-sm mt-1" id="stat-growth">+0% vs прошлый месяц</div>
+            </div>
+            <div class="glass-effect rounded-2xl p-6 border-l-4 border-blue-500">
+                <div class="text-slate-400 text-sm mb-2">Генераций AI</div>
+                <div class="text-3xl font-bold text-white" id="stat-ai">0</div>
+                <div class="text-purple-400 text-sm mt-1" id="stat-time-saved">Сэкономлено: 0 ч</div>
+            </div>
+            <div class="glass-effect rounded-2xl p-6 border-l-4 border-green-500">
+                <div class="text-slate-400 text-sm mb-2">Охват (прогноз)</div>
+                <div class="text-3xl font-bold text-white" id="stat-reach">0</div>
+                <div class="text-green-400 text-sm mt-1">На основе истории</div>
+            </div>
+        </div>
+
+        <div class="glass-effect rounded-2xl p-6 mb-8">
+            <div class="flex flex-wrap gap-3 mb-6 border-b border-slate-700 pb-4">
+                <button onclick="switchTab('calendar')" class="tab-button tab-active px-6 py-3 rounded-lg font-semibold transition-all" data-tab="calendar">📅 Календарь</button>
+                <button onclick="switchTab('generator')" class="tab-button px-6 py-3 rounded-lg font-semibold bg-slate-700/50 hover:bg-slate-600/50 transition-all" data-tab="generator">🤖 AI Генератор</button>
+                <button onclick="switchTab('templates')" class="tab-button px-6 py-3 rounded-lg font-semibold bg-slate-700/50 hover:bg-slate-600/50 transition-all" data-tab="templates">📝 Шаблоны</button>
+                <button onclick="switchTab('analytics')" class="tab-button px-6 py-3 rounded-lg font-semibold bg-slate-700/50 hover:bg-slate-600/50 transition-all" data-tab="analytics">📈 Аналитика</button>
+            </div>
+
+            <div id="tab-calendar" class="tab-content">
+                <div class="flex items-center justify-between mb-6 flex-wrap gap-4">
+                    <div class="flex items-center gap-4 flex-wrap">
+                        <button onclick="changeMonth(-1)" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg transition-all font-semibold">← Назад</button>
+                        <h2 class="text-2xl font-bold" id="current-month">Февраль 2026</h2>
+                        <button onclick="changeMonth(1)" class="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg transition-all font-semibold">Вперёд →</button>
+                        <button onclick="goToToday()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-all font-semibold">Сегодня</button>
+                    </div>
+                    <button onclick="addPost()" class="px-6 py-3 gradient-bg text-white font-semibold rounded-lg shadow-lg hover:shadow-2xl transition-all">➕ Добавить пост</button>
+                </div>
+                <div class="grid grid-cols-7 gap-2 mb-4">
+                    <div class="text-center font-semibold text-slate-400 py-2">ПН</div>
+                    <div class="text-center font-semibold text-slate-400 py-2">ВТ</div>
+                    <div class="text-center font-semibold text-slate-400 py-2">СР</div>
+                    <div class="text-center font-semibold text-slate-400 py-2">ЧТ</div>
+                    <div class="text-center font-semibold text-slate-400 py-2">ПТ</div>
+                    <div class="text-center font-semibold text-slate-400 py-2">СБ</div>
+                    <div class="text-center font-semibold text-slate-400 py-2">ВС</div>
+                </div>
+                <div id="calendar-grid" class="grid grid-cols-7 gap-2"></div>
+            </div>
+
+            <div id="tab-generator" class="tab-content hidden">
+                <div class="grid md:grid-cols-2 gap-8">
+                    <div>
+                        <h3 class="text-xl font-bold mb-4 text-white">⚙️ Параметры генерации</h3>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-300 mb-2">Тип контента</label>
+                                <select id="gen-type" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-purple-500 outline-none">
+                                    <option value="education">📚 Образовательный</option>
+                                    <option value="case">💼 Кейс / Результат</option>
+                                    <option value="motivation">🔥 Мотивационный</option>
+                                    <option value="announcement">📢 Анонс</option>
+                                    <option value="question">❓ Вопрос аудитории</option>
+                                    <option value="tips">💡 Полезные советы</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-300 mb-2">Платформа</label>
+                                <select id="gen-platform" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-purple-500 outline-none">
+                                    <option value="vk">VK</option>
+                                    <option value="telegram">Telegram</option>
+                                    <option value="instagram">Instagram*</option>
+                                    <option value="linkedin">LinkedIn</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-300 mb-2">Тема</label>
+                                <input type="text" id="gen-topic" placeholder="Например: Наружная реклама для кафе" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-4 py-3 text-white placeholder-slate-400 focus:ring-2 focus:ring-purple-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-slate-300 mb-2">
+                                    <input type="checkbox" id="gen-cta" class="mr-2" checked> Добавить призыв к действию
+                                </label>
+                                <label class="block text-sm font-semibold text-slate-300 mb-2">
+                                    <input type="checkbox" id="gen-hashtags" class="mr-2" checked> Добавить хештеги
+                                </label>
+                            </div>
+                            <button onclick="generatePost()" class="w-full gradient-bg text-white font-bold py-4 rounded-lg shadow-lg hover:shadow-2xl transition-all text-lg">✨ Сгенерировать пост</button>
+                        </div>
+                    </div>
+                    <div>
+                        <h3 class="text-xl font-bold mb-4 text-white">📝 Результат</h3>
+                        <div id="generated-post-area" class="bg-slate-700/50 border border-slate-600 rounded-lg p-6 min-h-[400px]">
+                            <div class="text-center text-slate-400 py-20">
+                                <div class="text-6xl mb-4">🤖</div>
+                                <p>Заполните параметры и нажмите "Сгенерировать пост"</p>
+                            </div>
+                        </div>
+                        <div id="post-actions" class="hidden mt-4 flex gap-3">
+                            <button onclick="copyPost()" class="flex-1 px-4 py-3 bg-green-600 hover:bg-green-700 rounded-lg font-semibold transition-all">📋 Копировать</button>
+                            <button onclick="saveGeneratedToCalendar()" class="flex-1 px-4 py-3 bg-purple-600 hover:bg-purple-700 rounded-lg font-semibold transition-all">💾 В календарь</button>
+                            <button onclick="generatePost()" class="flex-1 px-4 py-3 bg-blue-600 hover:bg-blue-700 rounded-lg font-semibold transition-all">🔄 Еще вариант</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="tab-templates" class="tab-content hidden">
+                <h3 class="text-xl font-bold mb-6 text-white">📝 Готовые шаблоны постов</h3>
+                <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6" id="templates-grid"></div>
+            </div>
+
+            <div id="tab-analytics" class="tab-content hidden">
+                <h3 class="text-xl font-bold mb-6 text-white">📈 Аналитика контента</h3>
+                <div class="grid md:grid-cols-2 gap-8 mb-8">
+                    <div class="glass-effect rounded-xl p-6">
+                        <h4 class="font-bold text-lg mb-4">Распределение по типам</h4>
+                        <canvas id="typeChart"></canvas>
+                    </div>
+                    <div class="glass-effect rounded-xl p-6">
+                        <h4 class="font-bold text-lg mb-4">Посты по платформам</h4>
+                        <canvas id="platformChart"></canvas>
+                    </div>
+                </div>
+                <div class="glass-effect rounded-xl p-6">
+                    <h4 class="font-bold text-lg mb-4">Активность по дням недели</h4>
+                    <canvas id="weekChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="post-modal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-6">
+        <div class="glass-effect rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <div class="p-6 border-b border-slate-700">
+                <h3 class="text-2xl font-bold text-white" id="modal-title">Добавить пост</h3>
+            </div>
+            <div class="p-6 space-y-4">
+                <div>
+                    <label class="block text-sm font-semibold text-slate-300 mb-2">Дата публикации</label>
+                    <input type="date" id="modal-date" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-purple-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-300 mb-2">Время</label>
+                    <input type="time" id="modal-time" value="12:00" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-purple-500 outline-none">
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-300 mb-2">Текст поста</label>
+                    <textarea id="modal-content" rows="8" placeholder="Введите текст поста..." class="w-full bg-slate-700 border border-slate-600 rounded-lg px-4 py-3 text-white placeholder-slate-400 focus:ring-2 focus:ring-purple-500 outline-none resize-none"></textarea>
+                    <div class="text-sm text-slate-400 mt-1"><span id="char-count">0</span> символов</div>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-300 mb-2">Платформа</label>
+                    <select id="modal-platform" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-purple-500 outline-none">
+                        <option value="vk">VK</option>
+                        <option value="telegram">Telegram</option>
+                        <option value="instagram">Instagram*</option>
+                        <option value="linkedin">LinkedIn</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm font-semibold text-slate-300 mb-2">Статус</label>
+                    <select id="modal-status" class="w-full bg-slate-700 border border-slate-600 rounded-lg px-4 py-3 text-white focus:ring-2 focus:ring-purple-500 outline-none">
+                        <option value="draft">📝 Черновик</option>
+                        <option value="scheduled">⏰ Запланировано</option>
+                        <option value="published">✅ Опубликовано</option>
+                    </select>
+                </div>
+            </div>
+            <div class="p-6 border-t border-slate-700 flex gap-3">
+                <button onclick="deletePost()" id="delete-btn" class="px-6 py-3 bg-red-600 hover:bg-red-700 rounded-lg font-semibold transition-all hidden">🗑️ Удалить</button>
+                <button onclick="closeModal()" class="flex-1 px-6 py-3 bg-slate-700 hover:bg-slate-600 rounded-lg font-semibold transition-all">Отмена</button>
+                <button onclick="savePost()" class="flex-1 px-6 py-3 gradient-bg text-white font-semibold rounded-lg shadow-lg hover:shadow-2xl transition-all">Сохранить</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentDate = new Date(2026, 1, 1);
+        let posts = [];
+        let currentEditingPost = null;
+        let generatedPostContent = '';
+        let aiGenerationCount = 0;
+
+        const templates = [
+            {title: "📚 Образовательный", desc: "Делитесь знаниями", content: "Сегодня разберём [ТЕМУ].\n\n🔹 Главное:\n• Пункт 1\n• Пункт 2\n• Пункт 3\n\n💡 Вывод: [ВЫВОД]\n\n❓ Вопросы в комментариях!"},
+            {title: "💼 Кейс / Результат", desc: "Покажите результаты", content: "Кейс: [ПРОЕКТ]\n\n📊 Задача: [ЗАДАЧА]\n⚡ Решение: [РЕШЕНИЕ]\n🎯 Результат:\n• +150% эффективности\n• -40% затрат\n• 3 недели\n\n✅ Хотите так же?"},
+            {title: "🔥 Мотивационный", desc: "Вдохновите аудиторию", content: "Иногда кажется, что [ПРОБЛЕМА].\n\nНо правда в том, что [ИНСАЙТ].\n\n💪 Что делать:\n1. [ДЕЙСТВИЕ 1]\n2. [ДЕЙСТВИЕ 2]\n3. [ДЕЙСТВИЕ 3]\n\nВперёд! 🚀"},
+            {title: "📢 Анонс", desc: "Расскажите о событии", content: "🎉 Объявляем: [СОБЫТИЕ]!\n\n📅 Когда: [ДАТА]\n📍 Где: [МЕСТО]\n🎁 Бонус: [ПРЕИМУЩЕСТВО]\n\n✅ Регистрация: [ССЫЛКА]"},
+            {title: "❓ Вопрос аудитории", desc: "Вовлеките через вопрос", content: "Друзья, опрос! 🤔\n\n[ВОПРОС]?\n\nА) [ВАРИАНТ A]\nБ) [ВАРИАНТ Б]\nВ) [ВАРИАНТ В]\n\nПишите в комментариях!"},
+            {title: "💡 Полезные советы", desc: "5 быстрых советов", content: "5 советов по [ТЕМА]:\n\n1️⃣ [СОВЕТ 1]\n2️⃣ [СОВЕТ 2]\n3️⃣ [СОВЕТ 3]\n4️⃣ [СОВЕТ 4]\n5️⃣ [СОВЕТ 5]\n\n💾 Сохраните!"}
+        ];
+
+        function initTestData() {
+            posts = [
+                {id: '1', date: '2026-02-03', time: '10:00', content: '📚 Как выбрать материал для наружной рекламы?\n\n🔹 Основные материалы:\n• Баннер frontlit - классика для вывесок\n• Композит Алюкобонд - премиум качество\n• Акрил - для световых букв\n\n💡 Вывод: Выбор зависит от бюджета и срока эксплуатации.\n\n❓ Вопросы в комментариях!', platform: 'vk', status: 'scheduled'},
+                {id: '2', date: '2026-02-05', time: '14:00', content: '💼 Кейс: Вывеска для кафе "Уют"\n\n📊 Задача: Привлечь внимание прохожих\n⚡ Решение: Световой короб 2×0.5м + LED подсветка\n🎯 Результат:\n• Узнаваемость +40%\n• Поток гостей +25%\n• Срок: 7 дней\n\n✅ Хотите так же? Пишите!', platform: 'telegram', status: 'scheduled'},
+                {id: '3', date: '2026-02-07', time: '12:00', content: '🔥 Наружная реклама работает!\n\nМногие считают, что "все ушли в онлайн".\n\nНо правда в том, что 70% клиентов ищут офлайн.\n\n💪 Что делать:\n1. Яркая вывеска\n2. Баннер с акцией\n3. Штендер у входа\n\nВперёд! 🚀', platform: 'vk', status: 'scheduled'},
+                {id: '4', date: '2026-02-10', time: '16:00', content: '🎉 Объявляем: Скидка 20% на полиграфию!\n\n📅 Когда: 10-20 февраля\n📍 Условия: От 500 визиток\n🎁 Бонус: Бесплатный дизайн\n\n✅ Заказать: +7 (XXX) XXX-XX-XX', platform: 'instagram', status: 'scheduled'},
+                {id: '5', date: '2026-02-12', time: '11:00', content: 'Друзья, опрос! 🤔\n\nКакая реклама работает лучше для вашего бизнеса?\n\nА) Наружная реклама\nБ) Интернет-реклама\nВ) Сарафанное радио\n\nПишите в комментариях!', platform: 'vk', status: 'scheduled'},
+                {id: '6', date: '2026-02-14', time: '13:00', content: '💡 5 советов по брендированию автомобилей:\n\n1️⃣ Используйте качественную плёнку (Oracal, 3M)\n2️⃣ Простой дизайн читается лучше\n3️⃣ Контакты крупным шрифтом\n4️⃣ Не закрывайте обзор водителю\n5️⃣ Регулярно мойте авто\n\n💾 Сохраните!', platform: 'telegram', status: 'scheduled'},
+                {id: '7', date: '2026-02-17', time: '15:00', content: '📚 Виды печати полиграфии: разбираемся\n\n🔹 Цифровая печать:\n• Малые тиражи (до 500 шт)\n• Быстро (1-2 дня)\n• Дороже за 1 шт\n\n🔹 Офсетная печать:\n• Большие тиражи (от 500 шт)\n• Дольше (5-7 дней)\n• Дешевле за 1 шт\n\n💡 Выбирайте по тиражу!', platform: 'vk', status: 'scheduled'},
+                {id: '8', date: '2026-02-19', time: '10:00', content: '💼 Кейс: Оформление event конференции\n\n📊 Задача: 200 участников, 1 день\n⚡ Решение: Roll-up (5 шт) + бейджи + навигация\n🎯 Результат:\n• Оформление: 1 день\n• Качество: отлично\n• Бюджет: 85 т.р.\n\n✅ Организуете event? Мы поможем!', platform: 'linkedin', status: 'scheduled'},
+                {id: '9', date: '2026-02-01', time: '09:00', content: '🎨 Почему дизайн важен в рекламе?\n\nПервое впечатление формируется за 3 секунды.\n\nХороший дизайн:\n✅ Привлекает внимание\n✅ Передаёт ценности бренда\n✅ Повышает доверие\n\nПлохой дизайн:\n❌ Отталкивает клиентов\n❌ Снижает продажи\n\n💡 Доверьте дизайн профессионалам!', platform: 'vk', status: 'published'},
+                {id: '10', date: '2026-02-21', time: '14:00', content: '📢 Новая услуга: Смарт-плёнка!\n\n⚡ Что это: Плёнка меняет прозрачность по нажатию кнопки\n🎯 Для кого: Витрины магазинов, переговорные\n💰 Цена: от 80 т.р. за 2×2м\n\n✅ Wow-эффект гарантирован!', platform: 'telegram', status: 'scheduled'}
+            ];
+            aiGenerationCount = 3;
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            loadFromStorage();
+            if (posts.length === 0) initTestData();
+            renderCalendar();
+            renderTemplates();
+            updateStats();
+            document.getElementById('modal-content').addEventListener('input', (e) => {
+                document.getElementById('char-count').textContent = e.target.value.length;
+            });
+        });
+
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(tab => tab.classList.add('hidden'));
+            document.querySelectorAll('.tab-button').forEach(btn => {
+                btn.classList.remove('tab-active');
+                btn.classList.add('bg-slate-700/50', 'hover:bg-slate-600/50');
+            });
+            document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+            const activeBtn = document.querySelector(`[data-tab="${tabName}"]`);
+            activeBtn.classList.add('tab-active');
+            activeBtn.classList.remove('bg-slate-700/50', 'hover:bg-slate-600/50');
+
+            if(tabName === 'analytics') renderCharts();
+        }
+
+        function renderCalendar() {
+            const grid = document.getElementById('calendar-grid');
+            const year = currentDate.getFullYear();
+            const month = currentDate.getMonth();
+            const firstDay = new Date(year, month, 1);
+            const lastDay = new Date(year, month + 1, 0);
+            const daysInMonth = lastDay.getDate();
+            const startingDayOfWeek = firstDay.getDay() || 7;
+
+            document.getElementById('current-month').textContent = 
+                `${firstDay.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })}`;
+
+            grid.innerHTML = '';
+            for (let i = 1; i < startingDayOfWeek; i++) {
+                grid.innerHTML += '<div class="calendar-day bg-slate-800/30 rounded-lg"></div>';
+            }
+
+            for (let day = 1; day <= daysInMonth; day++) {
+                const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const dayPosts = posts.filter(p => p.date === dateStr);
+                const today = new Date();
+                const isToday = today.getDate() === day && today.getMonth() === month && today.getFullYear() === year;
+
+                const dayDiv = document.createElement('div');
+                dayDiv.className = `calendar-day bg-slate-800/50 rounded-lg p-3 cursor-pointer border ${isToday ? 'border-purple-500 border-2' : 'border-slate-700'}`;
+                dayDiv.setAttribute('data-date', dateStr);
+                dayDiv.onclick = () => addPost(dateStr);
+
+                dayDiv.innerHTML = `<div class="text-sm font-semibold mb-2 ${isToday ? 'text-purple-400' : 'text-slate-300'}">${day}</div>`;
+
+                const postsContainer = document.createElement('div');
+                postsContainer.className = 'posts-container';
+                dayPosts.forEach(post => {
+                    const platformIcon = {vk: '🔵', telegram: '✈️', instagram: '📷', linkedin: '💼'}[post.platform];
+                    const postEl = document.createElement('div');
+                    postEl.className = `post-card platform-${post.platform} rounded px-2 py-1 text-xs truncate border border-slate-600`;
+                    postEl.setAttribute('data-post-id', post.id);
+                    postEl.innerHTML = `${platformIcon} ${post.time} ${post.content.substring(0, 20)}...`;
+                    postEl.onclick = (e) => { e.stopPropagation(); editPost(post.id); };
+                    postsContainer.appendChild(postEl);
+                });
+
+                dayDiv.appendChild(postsContainer);
+                grid.appendChild(dayDiv);
+
+                new Sortable(postsContainer, {
+                    group: 'posts',
+                    animation: 150,
+                    ghostClass: 'sortable-ghost',
+                    onEnd: function(evt) {
+                        const postId = evt.item.getAttribute('data-post-id');
+                        const newDate = evt.to.parentElement.getAttribute('data-date');
+                        const post = posts.find(p => p.id === postId);
+                        if(post && newDate) {
+                            post.date = newDate;
+                            saveToStorage();
+                            showNotification('Пост перенесён!', 'success');
+                            renderCalendar();
+                            updateStats();
+                        }
+                    }
+                });
+            }
+        }
+
+        function changeMonth(delta) {
+            currentDate.setMonth(currentDate.getMonth() + delta);
+            renderCalendar();
+            updateStats();
+        }
+
+        function goToToday() {
+            currentDate = new Date();
+            renderCalendar();
+            updateStats();
+        }
+
+        function addPost(date = null) {
+            currentEditingPost = null;
+            document.getElementById('modal-title').textContent = 'Добавить пост';
+            document.getElementById('modal-date').value = date || new Date().toISOString().split('T')[0];
+            document.getElementById('modal-time').value = '12:00';
+            document.getElementById('modal-content').value = '';
+            document.getElementById('modal-platform').value = 'vk';
+            document.getElementById('modal-status').value = 'scheduled';
+            document.getElementById('char-count').textContent = '0';
+            document.getElementById('delete-btn').classList.add('hidden');
+            document.getElementById('post-modal').classList.remove('hidden');
+        }
+
+        function editPost(id) {
+            const post = posts.find(p => p.id === id);
+            if (!post) return;
+            currentEditingPost = post;
+            document.getElementById('modal-title').textContent = 'Редактировать пост';
+            document.getElementById('modal-date').value = post.date;
+            document.getElementById('modal-time').value = post.time;
+            document.getElementById('modal-content').value = post.content;
+            document.getElementById('modal-platform').value = post.platform;
+            document.getElementById('modal-status').value = post.status;
+            document.getElementById('char-count').textContent = post.content.length;
+            document.getElementById('delete-btn').classList.remove('hidden');
+            document.getElementById('post-modal').classList.remove('hidden');
+        }
+
+        function savePost() {
+            const date = document.getElementById('modal-date').value;
+            const time = document.getElementById('modal-time').value;
+            const content = document.getElementById('modal-content').value;
+            const platform = document.getElementById('modal-platform').value;
+            const status = document.getElementById('modal-status').value;
+
+            if (!date || !content) {
+                showNotification('Заполните дату и текст поста!', 'error');
+                return;
+            }
+
+            if (currentEditingPost) {
+                currentEditingPost.date = date;
+                currentEditingPost.time = time;
+                currentEditingPost.content = content;
+                currentEditingPost.platform = platform;
+                currentEditingPost.status = status;
+                showNotification('Пост обновлён!', 'success');
+            } else {
+                posts.push({
+                    id: Date.now().toString(),
+                    date, time, content, platform, status
+                });
+                showNotification('Пост добавлен!', 'success');
+            }
+
+            saveToStorage();
+            renderCalendar();
+            updateStats();
+            closeModal();
+        }
+
+        function deletePost() {
+            if(!currentEditingPost) return;
+            if(confirm('Удалить пост?')) {
+                posts = posts.filter(p => p.id !== currentEditingPost.id);
+                saveToStorage();
+                renderCalendar();
+                updateStats();
+                closeModal();
+                showNotification('Пост удалён!', 'info');
+            }
+        }
+
+        function closeModal() {
+            document.getElementById('post-modal').classList.add('hidden');
+        }
+
+        function generatePost() {
+            const type = document.getElementById('gen-type').value;
+            const platform = document.getElementById('gen-platform').value;
+            const topic = document.getElementById('gen-topic').value || 'Наружная реклама';
+            const includeCTA = document.getElementById('gen-cta').checked;
+            const includeHashtags = document.getElementById('gen-hashtags').checked;
+
+            const area = document.getElementById('generated-post-area');
+            area.innerHTML = `<div class="text-center py-20"><div class="typing-indicator mb-4 justify-center"><span></span><span></span><span></span></div><p class="text-slate-300">AI генерирует пост...</p></div>`;
+
+            setTimeout(() => {
+                let post = '';
+                const templates = {
+                    education: `📚 ${topic}\n\nСегодня разберём важную тему.\n\n🔹 Главное:\n• Качественные материалы = долгий срок службы\n• Профессиональный монтаж = надёжность\n• Продуманный дизайн = больше клиентов\n\n💡 Вывод: Доверяйте профессионалам ПриоТрейд!`,
+                    case: `💼 Кейс: ${topic}\n\n📊 Задача: Увеличить узнаваемость\n⚡ Решение: Комплексное оформление\n🎯 Результат:\n• Поток клиентов: +35%\n• Узнаваемость: +60%\n• Срок реализации: 10 дней\n\n✅ Хотите так же? Пишите нам!`,
+                    motivation: `🔥 ${topic} - это работает!\n\nМногие думают, что реклама не нужна.\n\nНо правда в том, что 80% клиентов выбирают по внешнему виду.\n\n💪 Инвестируйте в качество!`,
+                    announcement: `🎉 Объявляем: ${topic}!\n\n📅 Акция до конца месяца\n🎁 Скидка 15% на все услуги\n✅ Бесплатная консультация\n\nЗвоните: +7 (XXX) XXX-XX-XX`,
+                    question: `Друзья, ваше мнение! 🤔\n\nЧто важнее для рекламы: ${topic}?\n\nА) Креативный дизайн\nБ) Качество материалов\nВ) Цена\n\nПишите в комментариях!`,
+                    tips: `💡 5 советов: ${topic}\n\n1️⃣ Выбирайте проверенные материалы\n2️⃣ Не экономьте на дизайне\n3️⃣ Учитывайте место размещения\n4️⃣ Следите за сроками\n5️⃣ Работайте с профессионалами\n\n💾 Сохраните!`
+                };
+                post = templates[type] || templates.education;
+                if(includeCTA) post += '\n\n👉 Пишите в комментариях или в личку!';
+                if(includeHashtags) post += '\n\n#ПриоТрейд #реклама #Обнинск #наружнаяреклама #дизайн';
+
+                generatedPostContent = post;
+                area.innerHTML = `<div class="prose prose-invert max-w-none"><div class="whitespace-pre-wrap text-slate-100 leading-relaxed">${post}</div></div>`;
+                document.getElementById('post-actions').classList.remove('hidden');
+                aiGenerationCount++;
+                document.getElementById('stat-ai').textContent = aiGenerationCount;
+                document.getElementById('stat-time-saved').textContent = `Сэкономлено: ${Math.round(aiGenerationCount * 0.5)} ч`;
+                saveToStorage();
+                showNotification('Пост сгенерирован!', 'success');
+            }, 2000);
+        }
+
+        function copyPost() {
+            navigator.clipboard.writeText(generatedPostContent);
+            showNotification('Пост скопирован в буфер обмена!', 'success');
+        }
+
+        function saveGeneratedToCalendar() {
+            document.getElementById('modal-content').value = generatedPostContent;
+            document.getElementById('modal-platform').value = document.getElementById('gen-platform').value;
+            addPost();
+        }
+
+        function renderTemplates() {
+            const grid = document.getElementById('templates-grid');
+            grid.innerHTML = templates.map(t => `
+                <div class="glass-effect rounded-xl p-6 cursor-pointer hover:scale-105 transition-all" onclick="useTemplate(\`${t.content}\`)">
+                    <div class="text-3xl mb-3">${t.title.split(' ')[0]}</div>
+                    <h4 class="font-bold text-lg mb-2 text-white">${t.title}</h4>
+                    <p class="text-slate-400 text-sm mb-4">${t.desc}</p>
+                    <button class="w-full px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg font-semibold transition-all">Использовать</button>
+                </div>
+            `).join('');
+        }
+
+        function useTemplate(content) {
+            document.getElementById('modal-content').value = content;
+            document.getElementById('char-count').textContent = content.length;
+            addPost();
+        }
+
+        function updateStats() {
+            const year = currentDate.getFullYear();
+            const month = currentDate.getMonth();
+            const monthPosts = posts.filter(p => {
+                const d = new Date(p.date);
+                return d.getMonth() === month && d.getFullYear() === year;
+            });
+            const scheduled = monthPosts.filter(p => p.status === 'scheduled').length;
+            const published = monthPosts.filter(p => p.status === 'published').length;
+            const prevMonthPublished = posts.filter(p => {
+                const d = new Date(p.date);
+                return d.getMonth() === month - 1 && d.getFullYear() === year && p.status === 'published';
+            }).length;
+            const growth = prevMonthPublished > 0 ? Math.round(((published - prevMonthPublished) / prevMonthPublished) * 100) : 0;
+            const reach = (scheduled * 150) + (published * 250);
+
+            document.getElementById('stat-planned').textContent = scheduled;
+            document.getElementById('stat-published').textContent = published;
+            document.getElementById('stat-growth').textContent = `${growth > 0 ? '+' : ''}${growth}% vs прошлый месяц`;
+            document.getElementById('stat-reach').textContent = reach.toLocaleString();
+            document.getElementById('stat-month').textContent = currentDate.toLocaleDateString('ru-RU', {month: 'long', year: 'numeric'});
+            document.getElementById('stat-ai').textContent = aiGenerationCount;
+            document.getElementById('stat-time-saved').textContent = `Сэкономлено: ${Math.round(aiGenerationCount * 0.5)} ч`;
+        }
+
+        function renderCharts() {
+            const typeData = {};
+            const platformData = {};
+            const weekData = [0,0,0,0,0,0,0];
+
+            posts.forEach(p => {
+                const type = p.content.includes('📚') ? 'Образовательные' : p.content.includes('💼') ? 'Кейсы' : p.content.includes('🔥') ? 'Мотивация' : p.content.includes('📢') ? 'Анонсы' : 'Другое';
+                typeData[type] = (typeData[type] || 0) + 1;
+                platformData[p.platform] = (platformData[p.platform] || 0) + 1;
+                const day = new Date(p.date).getDay();
+                weekData[day === 0 ? 6 : day - 1]++;
+            });
+
+            const ctx1 = document.getElementById('typeChart');
+            if(ctx1) {
+                new Chart(ctx1, {
+                    type: 'doughnut',
+                    data: {
+                        labels: Object.keys(typeData),
+                        datasets: [{
+                            data: Object.values(typeData),
+                            backgroundColor: ['#7c3aed', '#db2777', '#3b82f6', '#10b981', '#f59e0b']
+                        }]
+                    },
+                    options: { responsive: true, plugins: { legend: { labels: { color: '#e2e8f0' } } } }
+                });
+            }
+
+            const ctx2 = document.getElementById('platformChart');
+            if(ctx2) {
+                new Chart(ctx2, {
+                    type: 'bar',
+                    data: {
+                        labels: Object.keys(platformData).map(k => k.toUpperCase()),
+                        datasets: [{
+                            label: 'Постов',
+                            data: Object.values(platformData),
+                            backgroundColor: '#7c3aed'
+                        }]
+                    },
+                    options: { responsive: true, scales: { y: { ticks: { color: '#cbd5e1' }, grid: { color: 'rgba(124,58,237,0.1)' } }, x: { ticks: { color: '#cbd5e1' }, grid: { color: 'rgba(124,58,237,0.1)' } } }, plugins: { legend: { labels: { color: '#e2e8f0' } } } }
+                });
+            }
+
+            const ctx3 = document.getElementById('weekChart');
+            if(ctx3) {
+                new Chart(ctx3, {
+                    type: 'line',
+                    data: {
+                        labels: ['ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ', 'ВС'],
+                        datasets: [{
+                            label: 'Постов',
+                            data: weekData,
+                            borderColor: '#db2777',
+                            backgroundColor: 'rgba(219,39,119,0.1)',
+                            tension: 0.4,
+                            fill: true
+                        }]
+                    },
+                    options: { responsive: true, scales: { y: { ticks: { color: '#cbd5e1' }, grid: { color: 'rgba(124,58,237,0.1)' } }, x: { ticks: { color: '#cbd5e1' }, grid: { color: 'rgba(124,58,237,0.1)' } } }, plugins: { legend: { labels: { color: '#e2e8f0' } } } }
+                });
+            }
+        }
+
+        function saveToStorage() {
+            localStorage.setItem('content-calendar-posts', JSON.stringify(posts));
+            localStorage.setItem('content-calendar-ai-count', aiGenerationCount);
+        }
+
+        function loadFromStorage() {
+            const stored = localStorage.getItem('content-calendar-posts');
+            if (stored) posts = JSON.parse(stored);
+            const aiCount = localStorage.getItem('content-calendar-ai-count');
+            if (aiCount) aiGenerationCount = parseInt(aiCount);
+        }
+
+        function exportCalendar() {
+            const dataStr = JSON.stringify({posts, aiGenerationCount, exportDate: new Date().toISOString()}, null, 2);
+            const dataBlob = new Blob([dataStr], {type: 'application/json'});
+            const url = URL.createObjectURL(dataBlob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `priotrade-calendar-${new Date().toISOString().split('T')[0]}.json`;
+            link.click();
+            showNotification('Календарь экспортирован!', 'success');
+        }
+
+        function showStatsModal() {
+            const total = posts.length;
+            const scheduled = posts.filter(p => p.status === 'scheduled').length;
+            const published = posts.filter(p => p.status === 'published').length;
+            const draft = posts.filter(p => p.status === 'draft').length;
+            alert(`📊 Статистика календаря\n\nВсего постов: ${total}\nЗапланировано: ${scheduled}\nОпубликовано: ${published}\nЧерновиков: ${draft}\nГенераций AI: ${aiGenerationCount}\nВремя сэкономлено: ~${Math.round(aiGenerationCount * 0.5)} часов`);
+        }
+
+        function showNotification(message, type = 'info') {
+            const notif = document.createElement('div');
+            notif.className = `notification ${type}`;
+            notif.textContent = message;
+            document.body.appendChild(notif);
+            setTimeout(() => notif.remove(), 3000);
+        }
+    </script>
+</body>
+</html>
